@@ -46,7 +46,7 @@
     "effect": "^4.1.0"
   },
   "devDependencies": {
-    "@ai-sdk/provider": "^3.0.0",
+    "@ai-sdk/provider": "^4.0.40",
     "@biomejs/biome": "^2.6.10",
     "@opencode/ai": "2.4.5",
     "@opencode/plugin": "2.4.5",
