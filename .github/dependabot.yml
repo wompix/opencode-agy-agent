@@ -4,6 +4,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # These must match the versions OpenCode itself ships: the plugin hands OpenCode objects built from them, so a
+      # different version breaks the types (effect) or the model interface (@ai-sdk/provider, LanguageModelV3). Move
+      # them by hand, in the same change that raises the OpenCode version the plugin supports.
+      - dependency-name: "effect"
+      - dependency-name: "@ai-sdk/provider"
+      - dependency-name: "@opencode/*"
+      # Types for the Node the publish workflow runs (22); a newer major would allow APIs that do not exist there.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
