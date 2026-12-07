@@ -77,14 +77,14 @@ describe("Spawn argv (quota-rate invariant)", () => {
 
 describe("agy version gate", () => {
   test("accepts versions at or above the minimum", () => {
-    expect(agyVersionError("1.5.17")).toBeUndefined()
-    expect(agyVersionError("1.5.21")).toBeUndefined()
+    expect(agyVersionError("1.5.25")).toBeUndefined()
+    expect(agyVersionError("1.5.26")).toBeUndefined()
     expect(agyVersionError("1.6.0")).toBeUndefined()
     expect(agyVersionError("2.0.0")).toBeUndefined()
   })
 
   test("rejects older versions with an actionable message", () => {
-    for (const old of ["1.5.16", "1.5.9", "1.4.99", "0.9.0"]) {
+    for (const old of ["1.5.24", "1.5.17", "1.5.9", "1.4.99", "0.9.0"]) {
       const err = agyVersionError(old)
       expect(err).toBeInstanceOf(Error)
       expect(err!.message).toContain("agy update")

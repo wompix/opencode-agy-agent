@@ -54,7 +54,7 @@ export const CLIENT_VERSION = "0.1.0"
  * Oldest `agy acp` this provider is known to work against. Older binaries fail in ways that look like bugs here
  * (`session/resume` missing, different usage and thought reporting), so they are refused with "run `agy update`".
  */
-const MINIMUM_AGY_VERSION = "1.5.17"
+const MINIMUM_AGY_VERSION = "1.5.25"
 
 /** Whether `version` is at least `minimum`, segment by segment. An unreadable version is never enough. */
 export function versionAtLeast(version: string, minimum: string): boolean {

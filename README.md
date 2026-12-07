@@ -27,7 +27,7 @@ prompts, forms, forks and compaction work as they do with any other provider.
 ## Quick start
 
 ```bash
-agy update                               # agy 1.5.17 or later
+agy update                               # agy 1.5.25 or later
 agy                                      # sign in once, then run /config and set Tool Permission to strict
 opencode plugin add opencode-agy-agent   # or: opencode plugin add /path/to/a/checkout
 opencode service restart
@@ -40,7 +40,7 @@ Then pick a model under **Antigravity** in OpenCode's model picker.
 | Requirement | Details |
 |---|---|
 | **OpenCode 2.4.5 or later** | Questions and the "try again" prompt use OpenCode forms, added in 2.4.5. |
-| **Antigravity CLI (`agy`) 1.5.17 or later** | Check with `agy --version`; update with `agy update`. If OpenCode cannot find `agy` on its `PATH`, set `AGY_BIN=/path/to/agy`. |
+| **Antigravity CLI (`agy`) 1.5.25 or later** | Check with `agy --version`; update with `agy update`. If OpenCode cannot find `agy` on its `PATH`, set `AGY_BIN=/path/to/agy`. |
 | **Signed in to `agy` once** | In a terminal, run `agy` (or `agy acp --login` over SSH or without a browser). The plugin reuses that login and never sees it. |
 | **Tool Permission set to `strict`** | Run `agy`, type `/config`, set Tool Permission to `strict`. This makes OpenCode's permissions decide every edit and command. Without it, `agy` runs whatever its own setting allows without asking OpenCode. It also makes `agy` ask more when you use it on its own. |
 
