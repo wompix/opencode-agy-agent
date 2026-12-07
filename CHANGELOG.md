@@ -8,7 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.1.0] - 2026-12-07
 
-First public release.
+First public release. It was published by hand from the maintainer's machine, because npm cannot set up trusted
+publishing for a package that does not exist yet, so this version has no provenance attestation. Later versions are
+published by the release workflow with provenance.
 
 ### Added
 
