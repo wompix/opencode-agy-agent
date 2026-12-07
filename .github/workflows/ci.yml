@@ -22,7 +22,7 @@ jobs:
     # timeout (the timer never gets to run), so this is the only thing that ends it; GitHub's default is 6 hours.
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
