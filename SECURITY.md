@@ -51,7 +51,8 @@ Out of scope:
 - **Child processes.** It spawns the locally installed `agy acp --stdio --process-per-session` as the current user, one
   per active conversation (at most 4 by default), with a scrubbed environment for OAuth sign-in.
 - **One loopback listener.** The `oc` MCP relay binds an ephemeral port on `127.0.0.1` only, after the first
-  Antigravity turn, and requires a per-process random 24-byte bearer token. It closes on plugin cleanup.
+  Antigravity turn, and requires a bearer token of the conversation's own, derived from a random secret that never
+  leaves the plugin, so one conversation's token cannot reach another's tools. It closes on plugin cleanup.
 - **No credentials.** It never reads `agy`'s credential store or OAuth tokens and never calls Google endpoints. `agy`
   signs in and talks to Google itself.
 - **Prompt boundary.** Only the latest user message (or a plain-text handoff) is sent to `agy`. OpenCode's system

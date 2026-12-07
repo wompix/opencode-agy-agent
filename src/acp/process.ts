@@ -454,7 +454,8 @@ export class AcpProcess {
       // Anything that parses to a non-object (`null`, a number) carries nothing: read it as `{}`.
       message = asRecord<JsonRpcMessage>(JSON.parse(line))
     } catch {
-      this.options.onLog?.("warn", "Ignoring malformed ACP JSON line", { line: line.slice(0, 500) })
+      // Its length only: the line may carry prompt or file text, which is never logged.
+      this.options.onLog?.("warn", "Ignoring malformed ACP JSON line", { length: line.length })
       return
     }
 

@@ -14,7 +14,9 @@ function makeRelay(
   })
 }
 
-const authorized = (relay: McpRelayServer) => ({ Authorization: `Bearer ${relay.token}` })
+const authorized = (relay: McpRelayServer, sessionID = "s1") => ({
+  Authorization: `Bearer ${relay.tokenFor(sessionID)}`,
+})
 
 function rpcBody(id: number, method: string, params?: unknown) {
   return JSON.stringify({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) })
@@ -38,7 +40,7 @@ describe("relay conn lifecycle", () => {
     const relay = makeRelay()
     await relay.start()
     expect(relay.urlForSession("s1")).toMatch(SESSION_URL)
-    expect(relay.token.length).toBeGreaterThan(0)
+    expect(relay.tokenFor("s1").length).toBeGreaterThan(0)
 
     await relay.stop()
     expect(() => relay.urlForSession("s1")).toThrow(NOT_STARTED)
@@ -113,7 +115,7 @@ describe("relay HTTP routing and JSON-RPC handling", () => {
   const send = (body: string, path = "/mcp/s%201", method = "POST", auth = true) =>
     fetch(`${relay.urlForSession("x").replace(/\/mcp\/x$/, "")}${path}`, {
       method,
-      headers: auth ? authorized(relay) : {},
+      headers: auth ? authorized(relay, decodeURIComponent(path.replace(/^\/mcp\//, ""))) : {},
       ...(method === "POST" ? { body } : {}),
     })
   const rpc = async (body: string) => {
@@ -243,8 +245,19 @@ describe("relay error replies and limits", () => {
   })
 
   test("a wrong token of the right length is refused", async () => {
-    const res = await post("{}", { Authorization: `Bearer ${"0".repeat(relay.token.length)}` })
+    const res = await post("{}", { Authorization: `Bearer ${"0".repeat(relay.tokenFor("s1").length)}` })
     expect(res.status).toBe(401)
+  })
+
+  test("one session's token does not open another session's tools", async () => {
+    const res = await post(rpcBody(1, "tools/list", {}), authorized(relay, "s2"))
+    expect(res.status).toBe(401)
+  })
+
+  test("each session has its own token, stable for the relay's lifetime", () => {
+    expect(relay.tokenFor("s1")).not.toBe(relay.tokenFor("s2"))
+    expect(relay.tokenFor("s1")).toBe(relay.tokenFor("s1"))
+    expect(makeRelay().tokenFor("s1")).not.toBe(relay.tokenFor("s1"))
   })
 })
 

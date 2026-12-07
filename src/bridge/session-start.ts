@@ -44,9 +44,12 @@ export class StaleAcpStartError extends Error {
 type OpenCodeSessionID = Parameters<Plugin.Context["session"]["update"]>[0]["sessionID"]
 export const openCodeSessionID = (id: string): OpenCodeSessionID => id as OpenCodeSessionID
 
-/** The single Code Mode MCP server agy gets: OpenCode's tools through the loopback relay. */
-function relayServersFor(relay: McpRelayServer, relayUrl: string) {
-  return [{ type: "http" as const, name: "oc", url: relayUrl, headers: relay.authHeaders() }]
+/**
+ * The single Code Mode MCP server agy gets: OpenCode's tools through the loopback relay, with this session's own
+ * token, which the relay accepts for this session's path only.
+ */
+function relayServersFor(relay: McpRelayServer, sessionID: string, relayUrl: string) {
+  return [{ type: "http" as const, name: "oc", url: relayUrl, headers: relay.authHeaders(sessionID) }]
 }
 type RelayServers = ReturnType<typeof relayServersFor>
 
@@ -190,7 +193,7 @@ export class SessionStarter {
       if (superseded()) return undefined
       const res = await proc.newSession({
         cwd: session.cwd,
-        mcpServers: relayServersFor(this.deps.mcpRelay, relayUrl),
+        mcpServers: relayServersFor(this.deps.mcpRelay, session.sessionID, relayUrl),
         additionalDirectories,
       })
       if (!res?.sessionId) throw new Error("empty sessionId from refreshed ACP session")
@@ -252,7 +255,7 @@ export class SessionStarter {
         const opened = await this.resumeOrCreateSession(
           session,
           proc,
-          relayServersFor(this.deps.mcpRelay, relayUrl),
+          relayServersFor(this.deps.mcpRelay, session.sessionID, relayUrl),
           throwIfStale,
         )
         freshSession = opened.fresh

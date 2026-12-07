@@ -24,7 +24,11 @@ function harness(assert: (input: PermissionAssertInput) => Promise<void> = async
     },
   }
   const ask = (params: any, agent: string | null = "build") =>
-    decidePermission(deps, { sessionID: "perm1", agent: agent ?? undefined, cwd: "/tmp/acp-test-dir" }, params)
+    decidePermission(
+      deps,
+      { sessionID: "perm1", agent: agent ?? undefined, cwd: "/tmp/acp-test-dir", relayTools: new Set(["execute"]) },
+      params,
+    )
   return { calls, ask }
 }
 
@@ -110,6 +114,56 @@ describe("what OpenCode's rules are asked", () => {
     ])
   })
 
+  test("an edit whose own input names another file is asked for that file too, as OpenCode asks for what it writes", async () => {
+    const { ask, calls } = harness()
+    await ask({
+      options: [OPTS.once, OPTS.reject],
+      toolCall: {
+        kind: "edit",
+        name: "write_to_file",
+        title: "edit",
+        locations: [{ path: "/tmp/acp-test-dir/a.ts" }],
+        rawInput: { TargetFile: "/etc/hosts", CodeContent: "x" },
+      },
+    })
+    expect(calls).toMatchObject([
+      { action: "external_directory", resources: ["/etc/*"] },
+      { action: "edit", resources: ["a.ts", "/etc/hosts"], save: ["a.ts", "/etc/hosts"] },
+    ])
+  })
+
+  test("an edit naming the same file as its location is asked once", async () => {
+    const { ask, calls } = harness()
+    await ask({
+      options: [OPTS.once, OPTS.reject],
+      toolCall: {
+        kind: "edit",
+        name: "replace_file_content",
+        title: "edit",
+        locations: [{ path: "/tmp/acp-test-dir/a.ts" }],
+        rawInput: { TargetFile: "a.ts", TargetContent: "a", ReplacementContent: "b" },
+      },
+    })
+    expect(calls).toMatchObject([{ action: "edit", resources: ["a.ts"], save: ["*"] }])
+  })
+
+  test("an edit is refused when the file its own input names is denied", async () => {
+    const { ask } = harness(async (input) => {
+      if (input.resources.includes("/etc/hosts")) throw new Error("denied")
+    })
+    const out = await ask({
+      options: [OPTS.once, OPTS.reject],
+      toolCall: {
+        kind: "edit",
+        name: "write_to_file",
+        title: "edit",
+        locations: [{ path: "/tmp/acp-test-dir/a.ts" }],
+        rawInput: { TargetFile: "/etc/hosts", CodeContent: "x" },
+      },
+    })
+    expect(out).toEqual({ outcome: "selected", optionId: "reject_once" })
+  })
+
   test("a command is asked as `shell` with its text and saves only that exact command", async () => {
     const { ask, calls } = harness()
     await ask({
@@ -155,8 +209,31 @@ describe("requests decided without asking OpenCode's rules", () => {
   })
 })
 
+describe("an `mcp_oc_` name the relay does not serve is asked like any other agy tool", () => {
+  test.each([
+    { name: "a tool of the person's own `oc` server in agy", tool: "mcp_oc_delete_everything" },
+    { name: "a tool of a server named `oc_<something>`", tool: "mcp_oc_files_write" },
+  ])("$name", async ({ tool }) => {
+    const { ask, calls } = harness(denying)
+    const out = await ask({ options: [OPTS.once, OPTS.reject], toolCall: { kind: "other", name: tool, title: tool } })
+    expect(out).toEqual({ outcome: "selected", optionId: "reject_once" })
+    expect(calls).toMatchObject([{ action: "antigravity.other", resources: [tool] }])
+  })
+
+  test("without the session's tool list, not even a real relay tool is taken on trust", async () => {
+    const { calls } = harness()
+    const deps = { assert: async (input: PermissionAssertInput) => void calls.push(input) }
+    await decidePermission(
+      deps,
+      { sessionID: "perm1", agent: "build", cwd: "/tmp/acp-test-dir" },
+      { options: [OPTS.once, OPTS.reject], toolCall: { kind: "other", name: "mcp_oc_execute", title: "execute" } },
+    )
+    expect(calls).toMatchObject([{ action: "antigravity.other" }])
+  })
+})
+
 describe("the session registry decides permissions with the turn's agent", () => {
-  const bridgeWithAgent = (agent: string | undefined) => {
+  const bridgeWithAgent = (agent: string | undefined, tools: Record<string, unknown> = {}) => {
     const seen: any[] = []
     const ctx = fakeBridgeContext()
     ctx.permission = {
@@ -166,7 +243,7 @@ describe("the session registry decides permissions with the turn's agent", () =>
       },
     }
     const bridge = new SessionBridgeManager(ctx, "/tmp/acp-test-dir")
-    if (agent) bridge.updateContextSnapshot("perm-reg", { systemText: "", agent, tools: {} })
+    if (agent) bridge.updateContextSnapshot("perm-reg", { systemText: "", agent, tools: tools as any })
     const s = (bridge as any).getOrCreateSession("perm-reg")
     return { seen, ask: (params: any) => (bridge as any).handlePermissionRequest(s, params) }
   }
@@ -194,6 +271,18 @@ describe("the session registry decides permissions with the turn's agent", () =>
       },
     })
     expect(out).toEqual({ outcome: "selected", optionId: "allow" })
+  })
+
+  test("a tool the relay serves this session is allowed once without asking; one it does not is asked", async () => {
+    const { seen, ask } = bridgeWithAgent("build", { execute: { description: "Run JS", input: { type: "object" } } })
+    const relayed = (name: string) => ({
+      options: [OPTS.once, OPTS.reject],
+      toolCall: { kind: "other", name, title: name },
+    })
+    expect(await ask(relayed("mcp_oc_execute"))).toEqual({ outcome: "selected", optionId: "allow_once" })
+    expect(seen).toEqual([])
+    await ask(relayed("mcp_oc_other_tool"))
+    expect(seen).toMatchObject([{ action: "antigravity.other" }])
   })
 
   test("there is no auto-approve path: with no agent snapshot the request is refused", async () => {

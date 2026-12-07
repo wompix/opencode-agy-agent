@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **Relay tools are recognized by name, not by prefix.** A permission request was approved without asking OpenCode
+  whenever its tool name started with `mcp_oc_`, which a tool from an MCP server of your own in `agy` named `oc` or
+  `oc_<something>` would also match. Only the tools the relay serves the conversation are approved that way now; any
+  other is asked through OpenCode's rules like every other `agy` tool.
+- **Each conversation has its own relay token.** One conversation's token no longer opens another conversation's tools.
+- **An edit is asked for every file it names.** When the file named in `agy`'s own input differs from the location it
+  reports, both are asked, so the rule you answer covers the file that is written.
+- **A malformed line from `agy` is logged by its length only**, never by its text.
+
 ## [0.1.0] - 2026-12-07
 
 First release. Use your Antigravity models in OpenCode as a normal provider. The plugin runs Google's own `agy` CLI

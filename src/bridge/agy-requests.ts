@@ -58,6 +58,8 @@ export function answerPermissionRequest(
     if (guarded) guarded.asked = true
     else s.activeTurn.guards.set(callId, { asked: true })
   }
+  // Read once, so the decision and the log line below judge the request against the same tool list.
+  const relayTools = s.contextSnapshot?.mcpSafeToOriginal
   const turnEnded = new AbortController()
   const stopWaiting = new AbortController()
   const marker = crypto.randomUUID()
@@ -84,7 +86,7 @@ export function answerPermissionRequest(
         ? { source: (toolCallId: string) => deps.toolSource?.(s.sessionID, toolCallId) ?? Promise.resolve(undefined) }
         : {}),
     },
-    { sessionID: s.sessionID, agent: s.contextSnapshot?.agent, cwd: s.cwd },
+    { sessionID: s.sessionID, agent: s.contextSnapshot?.agent, cwd: s.cwd, relayTools },
     params,
   )
   return Promise.race([decided, cancelled])
@@ -94,7 +96,7 @@ export function answerPermissionRequest(
       // Action and decision only: never the command, path or input.
       // Our own relay's tools are not checked here (OpenCode checks them when they run); say so instead of naming
       // an action that was never asked.
-      const action = isRelayToolRequest(params)
+      const action = isRelayToolRequest(params, relayTools)
         ? "relay (checked by OpenCode when the tool runs)"
         : (toOpenCodeRequest(params, s.cwd)?.action ?? "refused-unnamed")
       const decision = outcome.outcome === "selected" ? outcome.optionId : "cancelled"

@@ -1,6 +1,7 @@
 // Purpose: the loopback relay that serves OpenCode's tools to agy over MCP for one session.
 // Never: listens off 127.0.0.1, guesses which session a caller belongs to, or hands a tool call to another turn.
-// Invariants: every request carries the relay's bearer token; a `tools/call` is aborted when agy closes its
+// Invariants: every request carries its own session's bearer token, so one session's token never reaches another
+// session's tools; a `tools/call` is aborted when agy closes its
 // connection; tool schemas are repaired on a copy, so the schema a caller supplied is never modified.
 import crypto from "node:crypto"
 import http from "node:http"
@@ -56,7 +57,8 @@ const KNOWN_METHODS: ReadonlySet<string> = new Set([
 ])
 
 export class McpRelayServer {
-  readonly token: string
+  /** Never leaves this object: each session's token is derived from it (`tokenFor`). */
+  private readonly secret: Buffer
   private server?: http.Server
   private port = 0
   private listening = false
@@ -65,8 +67,17 @@ export class McpRelayServer {
   private starting?: Promise<void>
 
   constructor(private readonly handlers: McpRelayHandlers) {
-    // Session tokens are bearer secrets in a URL agy keeps: never guessable, never reused.
-    this.token = crypto.randomBytes(24).toString("hex")
+    // Session tokens are bearer secrets agy keeps: never guessable, never shared between sessions, never reused by
+    // another plugin load.
+    this.secret = crypto.randomBytes(32)
+  }
+
+  /**
+   * The bearer token for one session: an HMAC of its id under the relay's secret. Stable for the relay's lifetime (a
+   * resumed agy session presents the same one) and useless for any other session's path.
+   */
+  tokenFor(sessionID: string): string {
+    return crypto.createHmac("sha256", this.secret).update(sessionID, "utf8").digest("hex")
   }
 
   async start(): Promise<void> {
@@ -122,8 +133,8 @@ export class McpRelayServer {
     return `http://127.0.0.1:${this.port}/mcp/${encodeURIComponent(sessionID)}`
   }
 
-  authHeaders(): NonNullable<AcpMcpServerHttp["headers"]> {
-    return [{ name: "Authorization", value: `Bearer ${this.token}` }]
+  authHeaders(sessionID: string): NonNullable<AcpMcpServerHttp["headers"]> {
+    return [{ name: "Authorization", value: `Bearer ${this.tokenFor(sessionID)}` }]
   }
 
   async stop(): Promise<void> {
@@ -158,7 +169,10 @@ export class McpRelayServer {
     if (!response.writableEnded) response.end(body)
   }
 
-  /** Checks the token, path and HTTP method. Returns the session id of a POST; anything else is answered here. */
+  /**
+   * Checks the path, the session's token and the HTTP method. Returns the session id of a POST; anything else is
+   * answered here. The token is per session, so the path is read first; nothing past it is touched without the token.
+   */
   private routeRequest(request: http.IncomingMessage, response: http.ServerResponse): string | undefined {
     const refuse = (status: number, why: string): undefined => {
       response.writeHead(status, { "Content-Type": "application/json" })
@@ -166,11 +180,20 @@ export class McpRelayServer {
       return undefined
     }
 
-    if (!sameSecret(request.headers.authorization, `Bearer ${this.token}`)) return refuse(401, "Unauthorized")
-
     const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname
     const routed = /^\/mcp\/([^/]+)$/.exec(pathname)
     if (!routed) return refuse(404, "Not found")
+    let sessionID: string
+    try {
+      sessionID = decodeURIComponent(routed[1])
+    } catch {
+      // A malformed escape (`%E0%A4%A`) is the caller's mistake, not the relay's.
+      return refuse(400, "Bad session id")
+    }
+
+    if (!sameSecret(request.headers.authorization, `Bearer ${this.tokenFor(sessionID)}`)) {
+      return refuse(401, "Unauthorized")
+    }
 
     // A GET would be an SSE stream, which the relay does not offer; DELETE is agy closing the session.
     if (request.method === "GET") return refuse(405, "Method not allowed")
@@ -180,12 +203,7 @@ export class McpRelayServer {
       return undefined
     }
     if (request.method !== "POST") return refuse(405, "Method not allowed")
-    try {
-      return decodeURIComponent(routed[1])
-    } catch {
-      // A malformed escape (`%E0%A4%A`) is the caller's mistake, not the relay's.
-      return refuse(400, "Bad session id")
-    }
+    return sessionID
   }
 
   /** The JSON-RPC message in the body, or `undefined` after answering a body that is not one. */

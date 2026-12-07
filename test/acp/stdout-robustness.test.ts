@@ -38,3 +38,27 @@ test("a consumer that throws on one ACP message does not lose the messages after
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("a malformed line is logged by length only, never by its text", async () => {
+  if (process.platform === "win32") return
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-malformed-"))
+  const bin = path.join(dir, "agy")
+  const reply = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { agentInfo: { version: "9.9.9" } } })
+  fs.writeFileSync(bin, `#!/bin/sh\nread line\nprintf '%s\\n%s\\n' '{secret file text' '${reply}'\nsleep 5\n`)
+  fs.chmodSync(bin, 0o755)
+  const logs: Array<{ message: string; meta?: Record<string, unknown> }> = []
+  const proc = new AcpProcess({
+    cwd: dir,
+    binaryPath: bin,
+    onLog: (_level, message, meta) => logs.push({ message, meta }),
+  })
+  try {
+    await proc.initialize()
+    const malformed = logs.find((log) => log.message === "Ignoring malformed ACP JSON line")
+    expect(malformed?.meta).toEqual({ length: "{secret file text".length })
+    expect(JSON.stringify(logs)).not.toContain("secret")
+  } finally {
+    await proc.dispose()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

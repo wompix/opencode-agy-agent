@@ -7,7 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import type { AcpPermissionOutcome, AcpPermissionRequestParams } from "../acp/protocol.js"
 import { type EditPreview, editPreview } from "./edit-preview.js"
-import { mapNativeToolName, normalizeNativeToolInput } from "./tools.js"
+import { firstString, mapNativeToolName, normalizeNativeToolInput } from "./tools.js"
 
 /** The only two agy modes this plugin uses. `accept-edits` and `auto` would bypass OpenCode's rules. */
 export type AgyMode = "default" | "plan"
@@ -60,10 +60,7 @@ export interface OpenCodeRequest {
 export function toOpenCodeRequest(params: AcpPermissionRequestParams, cwd: string): OpenCodeRequest | undefined {
   const call = params.toolCall
   const kind = kindOf(call)
-  const paths = (call?.locations ?? [])
-    .map((loc) => loc?.path)
-    .filter((p): p is string => typeof p === "string" && p.length > 0)
-    .map((p) => absoluteIn(p, cwd))
+  const paths = touchedPaths(call, kind, cwd)
   const resources = paths.map((p) => relativeToCwd(p, cwd))
   const inside = resources.filter((r) => !path.isAbsolute(r))
   const title = String(call?.title ?? call?.name ?? kind ?? "unknown")
@@ -86,6 +83,33 @@ export function toOpenCodeRequest(params: AcpPermissionRequestParams, cwd: strin
       return namespacedRequest(ctx)
   }
 }
+
+/** Kinds that change files: the file agy's own input names is asked about too (`touchedPaths`). */
+const FILE_CHANGE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"])
+
+/**
+ * The absolute paths a call touches: the locations agy reports, and for a file change also the file its own input
+ * names, when that is a different file. OpenCode's own tools ask for the file they write; agy's request names its
+ * locations, which could in principle differ from where the edit lands, so both are asked and every one must be
+ * allowed. The same file under two spellings (`/tmp` and `/private/tmp`) is asked once.
+ */
+function touchedPaths(call: AcpPermissionRequestParams["toolCall"], kind: string, cwd: string): string[] {
+  const located = (call?.locations ?? [])
+    .map((loc) => loc?.path)
+    .filter((p): p is string => typeof p === "string" && p.length > 0)
+    .map((p) => absoluteIn(p, cwd))
+  if (!FILE_CHANGE_KINDS.has(kind)) return located
+  const raw = call?.rawInput ?? call?.args
+  const input = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined
+  const named = firstString(input, ...EDIT_TARGET_KEYS)
+  if (!named) return located
+  const target = absoluteIn(named, cwd)
+  const real = realLocation(target)
+  return located.some((p) => p === target || realLocation(p) === real) ? located : [...located, target]
+}
+
+/** Where agy's file tools name the file they write (as `edit-preview.ts` reads them). */
+const EDIT_TARGET_KEYS = ["TargetFile", "Path", "AbsolutePath", "filePath", "file_path"] as const
 
 /** OpenCode's tool name for each of agy's, as kinds: what a call is when agy leaves `kind` out. */
 const KIND_BY_TOOL: Readonly<Record<string, string>> = {
@@ -213,9 +237,23 @@ function urlOf(raw: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined
 }
 
-/** A request for one of our own relay's tools (agy names them `mcp_oc_<tool>`, verified on agy 1.5.25). */
-export function isRelayToolRequest(params: AcpPermissionRequestParams): boolean {
-  return String(params.toolCall?.name ?? "").startsWith(RELAY_TOOL_PREFIX)
+/** The tool names the relay serves this session (`McpToolDescriptor.name`, without agy's `mcp_oc_` prefix). */
+export interface RelayToolNames {
+  readonly has: (name: string) => boolean
+}
+
+/**
+ * A request for one of our own relay's tools: agy names them `mcp_oc_<tool>` (verified on agy 1.5.25), and `<tool>`
+ * must be one the relay serves this session. The prefix alone is not enough: an MCP server of the person's own in agy
+ * named `oc` or `oc_<something>` gives its tools the same prefix, and those never pass through OpenCode, so they are
+ * asked like any other agy tool.
+ */
+export function isRelayToolRequest(
+  params: AcpPermissionRequestParams,
+  relayTools: RelayToolNames | undefined,
+): boolean {
+  const name = String(params.toolCall?.name ?? "")
+  return name.startsWith(RELAY_TOOL_PREFIX) && relayTools?.has(name.slice(RELAY_TOOL_PREFIX.length)) === true
 }
 
 /**
@@ -224,7 +262,13 @@ export function isRelayToolRequest(params: AcpPermissionRequestParams): boolean 
  */
 export async function decidePermission(
   deps: PermissionDeps,
-  turn: { readonly sessionID: string; readonly agent: string | undefined; readonly cwd: string },
+  turn: {
+    readonly sessionID: string
+    readonly agent: string | undefined
+    readonly cwd: string
+    /** The tools the relay serves this session; without it no request counts as the relay's. */
+    readonly relayTools?: RelayToolNames
+  },
   params: AcpPermissionRequestParams,
 ): Promise<AcpPermissionOutcome> {
   const opts = params.options ?? []
@@ -236,7 +280,7 @@ export async function decidePermission(
     denyOpt ? { outcome: "selected", optionId: denyOpt.optionId } : { outcome: "cancelled" }
 
   const toolName = String(params.toolCall?.name ?? params.toolCall?.kind ?? "unknown")
-  if (isRelayToolRequest(params)) return allow()
+  if (isRelayToolRequest(params, turn.relayTools)) return allow()
 
   const request = toOpenCodeRequest(params, turn.cwd)
   if (!request) return deny()
@@ -345,11 +389,7 @@ export function externalDirectoryRequest(
   const targets =
     command?.dirs.map((dir) => ({ dir, target: dir })) ??
     (["edit", "delete", "move", "read", "search"].includes(kind)
-      ? (call?.locations ?? [])
-          .map((loc) => loc?.path)
-          .filter((p): p is string => typeof p === "string" && p.length > 0)
-          .map((p) => absoluteIn(p, cwd))
-          .map((p) => ({ dir: isDirectory(p) ? p : path.dirname(p), target: p }))
+      ? touchedPaths(call, kind, cwd).map((p) => ({ dir: isDirectory(p) ? p : path.dirname(p), target: p }))
       : [])
   // The folder as given, unless it only looks inside the project and really leads out (a symlink): then where it leads.
   const outside = targets
