@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stands in for `agy` during `bun test` (test/setup.ts points AGY_BIN here). The test suite must never start the real
+# `agy`: it would run on the contributor's own Google account and could spend their Antigravity quota.
+# It answers the plugin's first request with an ACP error carrying the reason, so the reason is what a failing test
+# shows, then exits.
+MESSAGE="opencode-agy-agent tests must never launch the real agy (it runs on your account and can spend Antigravity quota). Give the bridge a fake process: createProc / discoverModels with test/helpers/fake-acp-process.ts."
+echo "$MESSAGE" >&2
+IFS= read -r line
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"%s"}}\n' "${id:-0}" "$MESSAGE"
+exit 1

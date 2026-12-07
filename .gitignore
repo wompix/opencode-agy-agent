@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Read-only upstream checkouts (scripts/update-references.sh)
+references/
+
+# Test and coverage output
+coverage/
+*.lcov
+
+# Build and package output
+dist/
+*.tgz
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment and secrets: never commit credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editors and tools
+.idea/
+.vscode/
+*.swp
+*.swo
+.cache/
+
+# OS files
+.DS_Store
+Thumbs.db

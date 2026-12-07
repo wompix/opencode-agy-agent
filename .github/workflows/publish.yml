@@ -1,0 +1,43 @@
+name: Publish
+
+# Runs when a version tag (vX.Y.Z) is pushed. See "Releasing" in CONTRIBUTING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write # npm OIDC trusted publishing and Sigstore provenance; no stored token
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # The suite takes well under a minute. A test stuck in a synchronous loop cannot be stopped by bun's own per-test
+    # timeout (the timer never gets to run), so this is the only thing that ends it; GitHub's default is 6 hours.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          # No registry-url and no NODE_AUTH_TOKEN, on purpose: authentication uses npm OIDC trusted publishing, so
+          # there is no long-lived token. The repository must be registered as a trusted publisher in the npm package
+          # settings (a one-time manual step).
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run check
+      - run: bun test
+      - name: The tag must match the version in package.json
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG="$(bun -e 'console.log(require("./package.json").version)')"
+          if [ "$TAG" != "$PKG" ]; then
+            echo "tag v$TAG does not match package.json version $PKG"
+            exit 1
+          fi
+      # Trusted publishing needs a recent npm; the one bundled with Node 22 is too old.
+      - run: npm install -g npm@latest
+      - run: npm publish --provenance --access public

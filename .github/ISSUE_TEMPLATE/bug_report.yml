@@ -1,0 +1,64 @@
+name: Bug report
+description: Something does not work as the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Do not paste credentials, tokens or account details.** For a security problem, use the
+        private report link on the issue chooser instead of this form.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: opencode-version
+    attributes:
+      label: OpenCode version (`opencode --version`)
+    validations:
+      required: true
+  - type: input
+    id: agy-version
+    attributes:
+      label: agy version (`agy --version`)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15, Ubuntu 24.04, ...
+    validations:
+      required: true
+  - type: dropdown
+    id: sign-in
+    attributes:
+      label: Sign-in method
+      options:
+        - oauth-personal
+        - oauth-business
+        - gemini-api-key
+        - agent-platform
+        - not sure
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: From OpenCode's log. Remove anything personal first.
+      render: text

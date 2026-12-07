@@ -1,0 +1,8 @@
+# Bun settings for this repository (see https://bun.sh/docs/runtime/bunfig).
+
+[test]
+# `bun test` runs only this plugin's tests. references/ holds read-only upstream checkouts (bun run refs) with test
+# files of their own, which must never run here.
+root = "test"
+# Points AGY_BIN at a script that refuses, so no test can ever start the real `agy` on a contributor's account.
+preload = ["./test/setup.ts"]
