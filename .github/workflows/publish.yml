@@ -42,4 +42,14 @@ jobs:
           fi
       # Trusted publishing needs a recent npm; the one bundled with Node 22 is too old.
       - run: npm install -g npm@latest
-      - run: npm publish --provenance --access public
+      # A version that is already on npm (the first release is published by hand, before trusted publishing can be set up)
+      # is left alone, so pushing its tag does not end in a failed run.
+      - name: Publish
+        run: |
+          NAME="$(bun -e 'console.log(require("./package.json").name)')"
+          VERSION="$(bun -e 'console.log(require("./package.json").version)')"
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm; nothing to publish."
+          else
+            npm publish --provenance --access public
+          fi
