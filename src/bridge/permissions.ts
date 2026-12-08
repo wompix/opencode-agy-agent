@@ -74,6 +74,8 @@ export function toOpenCodeRequest(params: AcpPermissionRequestParams, cwd: strin
   const title = String(call?.title ?? call?.name ?? kind ?? "unknown")
 
   const ctx: RequestContext = { call, kind, resources, inside, title }
+  // agy's web search shares the `search` kind with its code searches; only its tool name tells them apart.
+  if (isWebSearch(call)) return webSearchRequest(ctx)
   switch (kind) {
     case "edit":
     case "delete":
@@ -190,6 +192,23 @@ function commandStart(raw: unknown, cwd: string): string {
 
 function unique(values: readonly string[]): string[] {
   return [...new Set(values)]
+}
+
+/**
+ * agy's own web search (`search_web`), named so in the request. agy 1.5.25 never asks before one (F29, F34); should it
+ * ever ask, the person's `websearch` rules decide it, never their `grep` rules. Only the tool name counts: a `search`
+ * request without it is one of agy's code searches, as before.
+ */
+function isWebSearch(call: AcpPermissionRequestParams["toolCall"]): boolean {
+  const name = String(call?.name ?? "")
+  return name !== "" && mapNativeToolName(name) === "websearch"
+}
+
+/** Asked as OpenCode's own web search asks (`core/src/tool/plugin/websearch.ts`): the query, saving `*`. */
+function webSearchRequest({ call, title }: RequestContext): OpenCodeRequest {
+  const raw = call?.rawInput ?? call?.args
+  const input = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined
+  return { action: "websearch", resources: [firstString(input, "query", "Query") ?? title], save: ["*"] }
 }
 
 function readRequest({ resources, title }: RequestContext): OpenCodeRequest {
@@ -410,6 +429,7 @@ const DISPLAY_KEYS: Readonly<Record<string, readonly string[]>> = {
   edit: ["path", "oldString", "newString", "content"],
   grep: ["pattern", "path"],
   webfetch: ["url"],
+  websearch: ["query"],
 }
 
 /**

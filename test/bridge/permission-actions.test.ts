@@ -56,6 +56,38 @@ describe("agy requests use OpenCode's own permission actions", () => {
     expect(request(toolCall)).toMatchObject(expected)
   })
 
+  describe("agy's web search is told apart from its code searches by tool name only (F34)", () => {
+    // The shape agy 1.5.25 gives its web search: `kind: "search"`, `rawInput: { query }`, title `"<query>" on Web`.
+    const webSearch = {
+      kind: "search",
+      name: "search_web",
+      title: '"acp spec" on Web',
+      rawInput: { query: "acp spec" },
+    }
+
+    test("search_web asks as `websearch` with the query, and saves `*` like OpenCode's own web search", () => {
+      expect(request(webSearch)).toEqual({ action: "websearch", resources: ["acp spec"], save: ["*"] })
+    })
+
+    test("without a query it is asked by its title, never refused into a grep", () => {
+      expect(request({ ...webSearch, rawInput: {} })).toMatchObject({
+        action: "websearch",
+        resources: [webSearch.title],
+      })
+    })
+
+    test.each([
+      { name: "agy's grep_search", toolCall: { kind: "search", name: "grep_search", rawInput: { Query: "TODO" } } },
+      { name: "agy's find_by_name", toolCall: { kind: "search", name: "find_by_name", title: "*.ts" } },
+      {
+        name: "a search with no tool name",
+        toolCall: { kind: "search", title: '"x" on Web', rawInput: { query: "x" } },
+      },
+    ])("$name still asks as `grep`", ({ toolCall }) => {
+      expect(request(toolCall)).toMatchObject({ action: "grep" })
+    })
+  })
+
   test("an edit without a path is refused", () => {
     expect(request({ kind: "edit", title: "edit something" })).toBeUndefined()
   })
