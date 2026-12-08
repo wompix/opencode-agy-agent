@@ -49,7 +49,10 @@ Out of scope:
 ## What the plugin does on your machine
 
 - **Child processes.** It spawns the locally installed `agy acp --stdio --process-per-session` as the current user, one
-  per active conversation (at most 4 by default), with a scrubbed environment for OAuth sign-in.
+  per active conversation (at most 4 by default), with a scrubbed environment for OAuth sign-in. Like other providers,
+  it also refreshes its model list when OpenCode starts and the cached list is older than 6 hours: `agy` only reports
+  its models when a session opens, so the plugin opens one in the folder OpenCode was started in, sends no prompt, and
+  closes it again. Opening OpenCode in a folder can therefore start `agy` there even before you use Antigravity.
 - **One loopback listener.** The `oc` MCP relay binds an ephemeral port on `127.0.0.1` only, after the first
   Antigravity turn, and requires a bearer token of the conversation's own, derived from a random secret that never
   leaves the plugin, so one conversation's token cannot reach another's tools. It closes on plugin cleanup.
