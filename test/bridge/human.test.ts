@@ -67,6 +67,21 @@ describe("the registry refuses requests no person sent", () => {
     return { bridge, procs, turn, text }
   }
 
+  test.each([
+    { name: "no session header", headers: {} },
+    { name: "an empty session header", headers: { "x-opencode-session-id": "" } },
+  ])("a request with $name never starts agy, and no shared stand-in session is made", async ({ headers }) => {
+    const t = rig()
+    const { stream } = await t.bridge.createLanguageModel("gemini-4-neon").doStream({
+      prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      headers,
+    } as any)
+    const parts = await readStreamParts(stream as any)
+    expect(t.procs).toHaveLength(0)
+    expect(t.text(parts)).toContain("did not say which conversation it belongs to")
+    expect((t.bridge as any).sessions.size).toBe(0)
+  })
+
   test("an automation prompt never starts agy", async () => {
     const t = rig()
     t.bridge.notePromptMetadata("auto-1", { automation: { name: "nightly" } })

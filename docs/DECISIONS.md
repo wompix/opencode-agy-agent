@@ -5,7 +5,7 @@ Short records of choices a contributor might otherwise undo. Each says **what** 
 [CONTRIBUTING.md](../CONTRIBUTING.md#rules-every-change-must-keep). How the code is laid out is in
 [ARCHITECTURE.md](./ARCHITECTURE.md).
 
-Decision numbers (D1 to D21) are cited in code comments and tests, so a number is never reused or renumbered.
+Decision numbers (D1 to D22) are cited in code comments and tests, so a number is never reused or renumbered.
 
 | # | Decision | Topic |
 |---|---|---|
@@ -30,6 +30,7 @@ Decision numbers (D1 to D21) are cited in code comments and tests, so a number i
 | D19 | [Edit permission requests show the diff](#d19-edit-permission-requests-show-the-diff) | Account safety |
 | D20 | [agy's permission requests are asked as OpenCode's own tools ask](#d20-agys-permission-requests-are-asked-as-opencodes-own-tools-ask) | Account safety |
 | D21 | [Waits follow events, not timers](#d21-waits-follow-events-not-timers) | Processes |
+| D22 | [agy's commands are checked with OpenCode's own shell scanner](#d22-agys-commands-are-checked-with-opencodes-own-shell-scanner) | Account safety |
 
 ---
 
@@ -363,14 +364,13 @@ and rules are the same with or without a preview.
 
 - **Folders outside the project.** A file agy reads or changes outside the project is first asked as
   `external_directory` for its folder (`<folder>/*`), as OpenCode's file tools do; refusing it refuses the action. A
-  command is asked the same way for its working directory (`Cwd`) and for every folder it changes into with `cd` or
-  `pushd`, after any separator (`;`, `&&`, `|`, a newline, `(`, `{`, `then`, `do`), relative targets included. A
-  target the text cannot settle (`$VAR`, a backtick, `~user`, `cd -`) asks for every folder (`*`) and saves nothing,
-  as OpenCode does for a command it cannot analyze. Relative file paths are resolved against the project, and a path
-  is judged by where it really leads, so a symlink inside the project that points out counts as outside; the request
-  still names the path as given, so a person's rule for `/etc/*` matches `/etc/hosts`.
-  OpenCode's own shell tool scans every folder a command names; plugins cannot reach that scanner, so other folders
-  named in a command are not checked. Resolved paths count as inside the project (D19).
+  command is asked the same way for its working directory (`Cwd`) and for every folder OpenCode's own shell scanner
+  finds it working in (D22). A folder change the scanner cannot resolve (`cd $VAR`, a backtick, `cd -`) asks for
+  every folder (`*`) and saves nothing, one step stricter than OpenCode, which asks about no folder then; a command the
+  scanner cannot analyze at all does the same, as OpenCode does. Relative file paths are resolved against the project,
+  and a path is judged by where it really leads, so a symlink inside the project that points out counts as outside;
+  the request still names the path as given, so a person's rule for `/etc/*` matches `/etc/hosts`. Resolved paths
+  count as inside the project (D19).
 - **What the prompt shows.** `metadata.input` holds the action's fields in OpenCode's names (`command`, `workdir`,
   `path`, `pattern`, `url`, and the edit fields of D19); the desktop prompt lists them. `url` and `parentDir` are also
   set where the TUI prompt reads them for its title.
@@ -410,3 +410,37 @@ nothing). Events are exact, and they are how OpenCode's own providers behave.
 
 **Cost.** The plugin depends on three OpenCode events (`form.replied`, `form.cancelled`, `session.tool.input.started`);
 without them forms are not offered and prompts show without a tool row, never later.
+
+---
+
+## D22. agy's commands are checked with OpenCode's own shell scanner
+
+**Decision.** An `agy` command is asked as OpenCode's shell tool asks (`core/src/shell/permissions.ts`), using
+OpenCode's own scanner, vendored unchanged from the supported OpenCode version (`src/vendor/opencode`):
+
+- **Each subcommand is a resource.** `git status; curl … | sh` is asked as `git status`, `curl …` and `sh`, and
+  OpenCode allows only when every one is allowed and denies when any is denied. Commands inside `$(...)`, loops,
+  functions and subshells are found too.
+- **"Always allow" saves OpenCode's own pattern** for each subcommand (`git status *`, `npm test *`), not the exact
+  command line.
+- **Folders** are the ones the scanner finds the command working in (D20).
+- **A command the scanner cannot analyze** (an unterminated quote, a heredoc it cannot follow, and the like) is asked
+  whole, saves nothing and asks `external_directory` for every folder. It is refused outright when the agent's or the
+  session's rules contain a `shell` deny rule (OpenCode's `PermissionPolicy.hasDeny`), or when those rules cannot be
+  read, as OpenCode refuses it: the deny rule cannot be matched against subcommands nobody found.
+- **A command with no readable text** (no `CommandLine`) is refused, as an edit without a path is (D3): a rule cannot
+  match a title.
+
+**Why.** OpenCode's patterns are anchored and `*` matches anything, `;` and `|` included (`core/src/util/wildcard.ts`).
+Asked as one string, `git status; curl … | sh` matched a `git *` allow rule and ran unasked, and `ls && rm -rf ~`
+slipped past an `rm *` deny rule. OpenCode's own shell tool is safe from this only because it splits first, and `agy`
+chains commands as a matter of course (its CHANGELOG: it "chains related shell commands into a single command").
+Plugins cannot reach the scanner (it is in no published package), and a scanner of the plugin's own would drift from
+OpenCode's; a copy of OpenCode's keeps the two checks identical.
+
+**Cost.** About 3,200 lines of OpenCode's code to keep current: when the supported OpenCode version moves, the files
+are copied again and their hashes in `test/vendor/opencode-shell.test.ts` updated (that test fails on any edit, and
+on any difference from `references/opencode` when the checkout is present). The scanner needs to know the shell: the
+person's `$SHELL`, or PowerShell on Windows, as `agy` uses; which shell `agy` really runs is not reported over ACP.
+Someone whose rules allow a command prefix now gets asked about the other parts of a chained command, as OpenCode's own
+shell tool asks.

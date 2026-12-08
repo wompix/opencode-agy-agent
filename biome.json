@@ -7,7 +7,14 @@
     "defaultBranch": "main"
   },
   "files": {
-    "includes": ["src/**", "test/**", "*.json"]
+    "includes": [
+      "src/**",
+      "test/**",
+      "*.json",
+      "!src/vendor/opencode/shell/scan.ts",
+      "!src/vendor/opencode/shell/parse.ts",
+      "!src/vendor/opencode/util/wildcard.ts"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

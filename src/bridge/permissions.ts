@@ -7,6 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import type { AcpPermissionOutcome, AcpPermissionRequestParams } from "../acp/protocol.js"
 import { type EditPreview, editPreview } from "./edit-preview.js"
+import { analyzeCommand, hasShellDeny, type PermissionRule } from "./shell-requests.js"
 import { firstString, mapNativeToolName, normalizeNativeToolInput } from "./tools.js"
 
 /** The only two agy modes this plugin uses. `accept-edits` and `auto` would bypass OpenCode's rules. */
@@ -38,6 +39,11 @@ export interface PermissionDeps {
   readonly preview?: (toolCall: AcpPermissionRequestParams["toolCall"], cwd: string) => Promise<EditPreview | undefined>
   /** The OpenCode tool row showing agy's call, when it is stored; the prompt is then shown on that row. */
   readonly source?: (toolCallId: string) => Promise<PermissionSource | undefined>
+  /**
+   * The rules OpenCode builds its shell policy from (the agent's, then the session's), read only for a command its
+   * scanner cannot analyze; undefined when they cannot be read, and such a command is then refused.
+   */
+  readonly shellRules?: () => Promise<readonly PermissionRule[] | undefined>
 }
 
 /** Prefix of tools exposed by our own Code Mode relay; OpenCode enforces permissions when the relayed tool runs. */
@@ -48,6 +54,8 @@ export interface OpenCodeRequest {
   readonly action: string
   readonly resources: readonly string[]
   readonly save: readonly string[]
+  /** A command OpenCode's scanner could not analyze, and why: refused when a shell deny rule exists (D22). */
+  readonly unverifiable?: string
 }
 
 /**
@@ -72,7 +80,7 @@ export function toOpenCodeRequest(params: AcpPermissionRequestParams, cwd: strin
     case "move":
       return editRequest(ctx)
     case "execute":
-      return shellRequest(ctx)
+      return shellRequest(ctx, cwd)
     case "read":
       return readRequest(ctx)
     case "search":
@@ -148,10 +156,40 @@ function editRequest({ resources, inside }: RequestContext): OpenCodeRequest | u
   return { action: "edit", resources, save: inside.length === resources.length ? ["*"] : resources }
 }
 
-function shellRequest({ call, title }: RequestContext): OpenCodeRequest {
-  // The exact command, never a broader pattern: OpenCode itself only saves patterns for commands it parsed.
-  const command = commandLine(call?.rawInput) ?? title
-  return { action: "shell", resources: [command], save: [command] }
+/**
+ * A command, asked as OpenCode's shell tool asks (`core/src/shell/permissions.ts`, D22): each subcommand OpenCode's
+ * scanner finds is a resource, so a rule matches every part (`git status; curl … | sh` is three checks, not one
+ * string a `git *` rule would allow), and "always allow" saves OpenCode's own pattern for each (`git status *`).
+ * A command the scanner cannot analyze is asked whole and never saved, as OpenCode does; `decidePermission` refuses it
+ * when a shell deny rule exists. A request whose command cannot be read is refused: a rule cannot match its title.
+ */
+function shellRequest({ call }: RequestContext, cwd: string): OpenCodeRequest | undefined {
+  const raw = call?.rawInput ?? call?.args
+  const command = commandLine(raw)
+  if (!command) return undefined
+  const analysis = analyzeCommand(command, commandStart(raw, cwd))
+  if (analysis.kind === "opaque") {
+    return { action: "shell", resources: [command], save: [], unverifiable: analysis.reason }
+  }
+  // Nothing but declarations or folder changes (`cd x`): OpenCode asks no shell question then; the whole command is
+  // still asked here, saving nothing, so nothing agy runs goes unasked.
+  if (analysis.commands.length === 0) return { action: "shell", resources: [command], save: [] }
+  return {
+    action: "shell",
+    resources: unique(analysis.commands.map((c) => c.resource)),
+    save: unique(analysis.commands.map((c) => c.save)),
+  }
+}
+
+/** Where a command starts: its `Cwd` (agy's field; `cwd` accepted too) against the session directory, else that. */
+function commandStart(raw: unknown, cwd: string): string {
+  const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
+  const given = typeof input.Cwd === "string" ? input.Cwd : typeof input.cwd === "string" ? input.cwd : undefined
+  return given ? absoluteIn(expandHome(given) ?? given, cwd) : cwd
+}
+
+function unique(values: readonly string[]): string[] {
+  return [...new Set(values)]
 }
 
 function readRequest({ resources, title }: RequestContext): OpenCodeRequest {
@@ -287,6 +325,12 @@ export async function decidePermission(
   if (!turn.agent) return deny()
 
   try {
+    // As OpenCode's shell tool does: a command its scanner cannot analyze is refused when a shell deny rule exists,
+    // because that rule cannot be matched against subcommands nobody found (D22). Rules that cannot be read refuse it.
+    if (request.unverifiable !== undefined) {
+      const rules = await deps.shellRules?.().catch(() => undefined)
+      if (!rules || hasShellDeny(rules)) return deny()
+    }
     const { preview, source, input } = await promptDetails(deps, params, request.action, turn.cwd)
     const shared = {
       sessionID: turn.sessionID,
@@ -370,9 +414,8 @@ const DISPLAY_KEYS: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * The `external_directory` request OpenCode's own tools make before touching a path outside the project: for a file
- * agy reads or changes outside it, its folder (`<folder>/*`); for a command, its working directory and the folders it
- * `cd`s into. OpenCode also scans every other folder a command names; plugins cannot reach that scanner, so only these
- * are checked (D20). Undefined when everything stays inside the project.
+ * agy reads or changes outside it, its folder (`<folder>/*`); for a command, its working directory and the folders
+ * OpenCode's own scanner finds it working in (D20, D22). Undefined when everything stays inside the project.
  */
 export function externalDirectoryRequest(
   params: AcpPermissionRequestParams,
@@ -381,8 +424,8 @@ export function externalDirectoryRequest(
   const call = params.toolCall
   const kind = kindOf(call)
   const command = kind === "execute" ? commandDirectories(call?.rawInput ?? call?.args, cwd) : undefined
-  // A folder a command reaches that cannot be worked out (`$VAR`, `~user`, `cd -`): only a rule allowing every
-  // folder settles it, and it is never saved as a pattern, as OpenCode does for a command it cannot analyze.
+  // A command OpenCode's scanner cannot analyze may reach any folder: only a rule allowing every folder settles it,
+  // and it is never saved as a pattern, as OpenCode does.
   if (command?.unresolved) {
     return { request: { action: "external_directory", resources: ["*"], save: [] }, directory: "*", target: "*" }
   }
@@ -405,40 +448,26 @@ export function externalDirectoryRequest(
 }
 
 /**
- * The folders a command works in: its working directory (`Cwd`) and every folder it changes into with `cd` or
- * `pushd`, after any separator (`;`, `&&`, `||`, `|`, a newline, `(`, `{`, `then`, `do`, `else`). Relative targets
- * follow from the folder before them; `~` and a bare `cd` are the home folder. A target that cannot be worked out
- * from the text (`$VAR`, a backtick, `~user`, `cd -`) makes the result `unresolved`.
+ * The folders a command works in, as OpenCode's shell tool collects them (`core/src/shell/permissions.ts`): where it
+ * starts (`Cwd`, else the session directory) and every folder OpenCode's scanner finds it working in. A command the
+ * scanner cannot analyze, or one with no readable text, is `unresolved`: it may reach any folder.
+ *
+ * One step stricter than OpenCode: a folder change the scanner could not resolve (`cd $HOME`, `cd -`, ``cd `pwd` ``)
+ * stays among its commands instead of its folders, and OpenCode then asks about no folder at all; here it is
+ * `unresolved` too, as the plugin asked before it used OpenCode's scanner (D20).
  */
 function commandDirectories(raw: unknown, cwd: string): { readonly dirs: string[]; readonly unresolved: boolean } {
-  const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
-  const cwdArg = typeof input.Cwd === "string" ? input.Cwd : typeof input.cwd === "string" ? input.cwd : undefined
-  const start = cwdArg ? absoluteIn(expandHome(cwdArg) ?? cwdArg, cwd) : cwd
-  const dirs = cwdArg ? [start] : []
-  let here = start
-  let unresolved = false
-  for (const match of (commandLine(raw) ?? "").matchAll(CHANGE_DIRECTORY)) {
-    const next = changeDirectory(match[1] ?? "", here)
-    if (next === undefined) {
-      unresolved = true
-      continue
-    }
-    here = next
-    dirs.push(next)
-  }
-  return { dirs, unresolved }
+  const command = commandLine(raw)
+  const start = commandStart(raw, cwd)
+  if (!command) return { dirs: [start], unresolved: true }
+  const analysis = analyzeCommand(command, start)
+  if (analysis.kind === "opaque") return { dirs: [start], unresolved: true }
+  const unresolvedChange = analysis.commands.some((c) => UNRESOLVED_FOLDER_CHANGE.test(c.resource))
+  return { dirs: [start, ...analysis.directories.map((dir) => absoluteIn(dir, start))], unresolved: unresolvedChange }
 }
 
-/** Where `cd <target>` from `here` leads; undefined when the text alone cannot say (`$VAR`, a backtick, `~user`, `-`). */
-function changeDirectory(rawTarget: string, here: string): string | undefined {
-  const target = rawTarget.replace(/^(["'])(.*)\1$/s, "$2")
-  if (target === "-" || /[$`]/.test(target) || /^~[^/]/.test(target)) return undefined
-  return target === "" ? os.homedir() : absoluteIn(expandHome(target) ?? target, here)
-}
-
-/** `cd` or `pushd` after a command separator, with its optional `--` and its target (empty for a bare `cd`). */
-const CHANGE_DIRECTORY =
-  /(?:^|[;&|\n({]|\bthen\b|\bdo\b|\belse\b)\s*(?:builtin\s+)?(?:cd|pushd)\b(?:\s+--)?(?:\s+("[^"]*"|'[^']*'|[^\s;&|)}]+))?/g
+/** A folder change left among the scanner's commands: one whose target it could not resolve. */
+const UNRESOLVED_FOLDER_CHANGE = /^(?:builtin\s+)?(?:cd|chdir|pushd|popd)(?:\s|$)/
 
 /** `~` and `~/...` as the home folder; undefined for anything else. */
 function expandHome(p: string): string | undefined {

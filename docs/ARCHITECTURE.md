@@ -41,6 +41,8 @@ Import direction is enforced by `test/architecture.test.ts`: `acp/` imports noth
 | `src/bridge/tools.ts` | Native tool name/input mapping, relay tool descriptors, the subagent guard (R7). |
 | `src/bridge/agy-requests.ts` | What agy asks the person: permission requests (through `decidePermission`, marking asked calls; answered `cancelled` and withdrawn from OpenCode when the turn ends) and questions (OpenCode's question tool per D13, else a form). |
 | `src/bridge/permissions.ts` | `modeForAgent`, `decidePermission`: every agy permission request through OpenCode's rules, one-time decisions only; `external_directory` first for folders outside the project, the prompt's fields and tool row (D20). |
+| `src/bridge/shell-requests.ts` | `agy`'s commands read by OpenCode's own shell scanner (D22): subcommands, folders, and whether a shell deny rule exists. |
+| `src/vendor/opencode/` | OpenCode's shell scanner, copied unchanged from the supported OpenCode version (D22); never edited, pinned by hash. |
 | `src/bridge/edit-preview.ts` | The diff an edit permission request shows (D19): the file read, agy's change applied in memory, OpenCode's patch format. |
 | `src/bridge/access.ts` | Upstream error classification, host retry policy, the persistent `AccessGate`, the "try again?" question. |
 | `src/bridge/human.ts` | R10 `isHumanDriven`: only prompts a person sent reach agy; and the readers of OpenCode's stored conversation that feed it (latest prompt, background results, request kind). |

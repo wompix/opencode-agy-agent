@@ -16,6 +16,7 @@ import {
 } from "./permissions.js"
 import { relayQuestion } from "./relay-calls.js"
 import type { BridgeSession } from "./session.js"
+import type { PermissionRule } from "./shell-requests.js"
 import { OPENCODE_QUESTION_TOOL } from "./tools.js"
 
 /** Requests agy sends to the person: permission before an action, and questions (`ask_question`). */
@@ -34,6 +35,8 @@ export interface AgyRequestDeps {
   readonly storedToolMetadata: (sessionID: string, toolCallId: string) => Promise<unknown>
   /** The stored OpenCode tool row of agy's call, so its permission prompt shows on that row; undefined if not found. */
   readonly toolSource?: (sessionID: string, toolCallId: string) => Promise<PermissionSource | undefined>
+  /** The agent's and the session's permission rules, as OpenCode's shell tool reads them (D22); may reject. */
+  readonly shellRules?: (sessionID: string, agent: string) => Promise<readonly PermissionRule[]>
 }
 
 /** Metadata key marking the OpenCode permission prompt the plugin opened, so it can withdraw exactly that one. */
@@ -85,6 +88,16 @@ export function answerPermissionRequest(
       ...(deps.toolSource
         ? { source: (toolCallId: string) => deps.toolSource?.(s.sessionID, toolCallId) ?? Promise.resolve(undefined) }
         : {}),
+      shellRules: async () => {
+        const agent = s.contextSnapshot?.agent
+        if (!agent || !deps.shellRules) return undefined
+        try {
+          return await deps.shellRules(s.sessionID, agent)
+        } catch (err) {
+          deps.diag(s, "could not read the permission rules for a command OpenCode cannot analyze; refused", err)
+          return undefined
+        }
+      },
     },
     { sessionID: s.sessionID, agent: s.contextSnapshot?.agent, cwd: s.cwd, relayTools },
     params,

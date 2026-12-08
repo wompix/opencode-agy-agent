@@ -12,7 +12,7 @@ const OPTS = {
   agyDeny: { optionId: "deny", kind: "reject_once", name: "Deny" },
 }
 type Decision = Awaited<ReturnType<typeof decidePermission>>
-const LS = { kind: "execute", name: "run_command", title: "ls" }
+const LS = { kind: "execute", name: "run_command", title: "ls", rawInput: { CommandLine: "ls" } }
 
 /** OpenCode's rules, as `decidePermission` sees them: every question it asks is recorded, and `assert` may deny. */
 function harness(assert: (input: PermissionAssertInput) => Promise<void> = async () => {}) {
@@ -59,7 +59,7 @@ describe("permission requests grant one-time decisions only", () => {
     {
       name: "an option id that merely contains 'allow' is not an allow without the allow_once kind",
       options: [{ optionId: "allow-forever", name: "Allow forever" }, OPTS.reject],
-      toolCall: { kind: "execute", name: "x", title: "ls" },
+      toolCall: { kind: "execute", name: "x", title: "ls", rawInput: { CommandLine: "ls" } },
       expected: { outcome: "cancelled" },
     },
     {
@@ -77,7 +77,7 @@ describe("permission requests grant one-time decisions only", () => {
     async (kind) => {
       const out = await harness().ask({
         options: [OPTS.always, OPTS.once, OPTS.reject],
-        toolCall: { kind, name: "t", title: "t", locations: [{ path: "/tmp/x" }] },
+        toolCall: { kind, name: "t", title: "t", locations: [{ path: "/tmp/x" }], rawInput: { CommandLine: "ls" } },
       })
       expect(out).toEqual({ outcome: "selected", optionId: "allow_once" })
     },
@@ -85,7 +85,7 @@ describe("permission requests grant one-time decisions only", () => {
 })
 
 describe("a request OpenCode's rules deny", () => {
-  const rm = { kind: "execute", name: "x", title: "rm -rf /" }
+  const rm = { kind: "execute", name: "x", title: "rm -rf /", rawInput: { CommandLine: "rm -rf /" } }
 
   test("selects the reject option", async () => {
     const out = await harness(denying).ask({ options: [OPTS.once, OPTS.reject], toolCall: rm })
@@ -164,13 +164,13 @@ describe("what OpenCode's rules are asked", () => {
     expect(out).toEqual({ outcome: "selected", optionId: "reject_once" })
   })
 
-  test("a command is asked as `shell` with its text and saves only that exact command", async () => {
+  test("a command is asked as `shell` with its text, and saves OpenCode's own pattern for it", async () => {
     const { ask, calls } = harness()
     await ask({
       options: [OPTS.once, OPTS.reject],
-      toolCall: { kind: "execute", name: "run_command", title: "ls -la" },
+      toolCall: { kind: "execute", name: "run_command", title: "ls -la", rawInput: { CommandLine: "ls -la" } },
     })
-    expect(calls).toMatchObject([{ action: "shell", resources: ["ls -la"], save: ["ls -la"] }])
+    expect(calls).toMatchObject([{ action: "shell", resources: ["ls -la"], save: ["ls *"] }])
   })
 })
 
@@ -194,7 +194,7 @@ describe("requests decided without asking OpenCode's rules", () => {
     {
       name: "a request with no known agent is refused",
       agent: null,
-      toolCall: { kind: "execute", name: "x", title: "ls" },
+      toolCall: { kind: "execute", name: "x", title: "ls", rawInput: { CommandLine: "ls" } },
       expected: { outcome: "selected", optionId: "reject_once" },
     },
     {
@@ -283,6 +283,47 @@ describe("the session registry decides permissions with the turn's agent", () =>
     expect(seen).toEqual([])
     await ask(relayed("mcp_oc_other_tool"))
     expect(seen).toMatchObject([{ action: "antigravity.other" }])
+  })
+
+  describe("a command OpenCode's scanner cannot analyze, judged by the agent's and the session's rules", () => {
+    const unanalyzable = {
+      options: [OPTS.once, OPTS.reject],
+      toolCall: { kind: "execute", name: "run_command", title: "x", rawInput: { CommandLine: 'rm -rf "~' } },
+    }
+    const bridgeWithRules = (agentRules: () => unknown, sessionRules: unknown[] = []) => {
+      const ctx = fakeBridgeContext({
+        agentRules,
+        sessionInfo: () => ({ location: { directory: "/tmp/acp-test-dir" }, permissions: sessionRules }),
+      })
+      const bridge = new SessionBridgeManager(ctx, "/tmp/acp-test-dir")
+      bridge.updateContextSnapshot("perm-shell", { systemText: "", agent: "build", tools: {} })
+      const s = (bridge as any).getOrCreateSession("perm-shell")
+      return (params: any) => (bridge as any).handlePermissionRequest(s, params)
+    }
+    const allowAll = [{ action: "*", resource: "*", effect: "allow" }]
+    const denyRm = { action: "shell", resource: "rm *", effect: "deny" }
+
+    test("is asked when no shell rule can deny", async () => {
+      const ask = bridgeWithRules(() => allowAll)
+      expect(await ask(unanalyzable)).toEqual({ outcome: "selected", optionId: "allow_once" })
+    })
+
+    test("is refused when the agent has a shell deny rule", async () => {
+      const ask = bridgeWithRules(() => [...allowAll, denyRm])
+      expect(await ask(unanalyzable)).toEqual({ outcome: "selected", optionId: "reject_once" })
+    })
+
+    test("is refused when the session has a shell deny rule", async () => {
+      const ask = bridgeWithRules(() => allowAll, [denyRm])
+      expect(await ask(unanalyzable)).toEqual({ outcome: "selected", optionId: "reject_once" })
+    })
+
+    test("is refused when the rules cannot be read", async () => {
+      const ask = bridgeWithRules(() => {
+        throw new Error("agent lookup failed")
+      })
+      expect(await ask(unanalyzable)).toEqual({ outcome: "selected", optionId: "reject_once" })
+    })
   })
 
   test("there is no auto-approve path: with no agent snapshot the request is refused", async () => {

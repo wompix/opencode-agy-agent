@@ -17,9 +17,12 @@ export interface FakeBridgeContextOptions {
   readonly form?: Record<string, any>
   /** OpenCode references for the session's directory; may throw. */
   readonly references?: () => unknown
+  /** The agent's permission rules, as `ctx.agent.get` returns them; may throw. */
+  readonly agentRules?: (agentID: string) => unknown
 }
 
 const BRIDGE_CONTEXT_KEYS = new Set([
+  "agentRules",
   "storage",
   "cwd",
   "sessionContext",
@@ -73,6 +76,10 @@ export function fakeBridgeContext(options: FakeBridgeContextOptions | Record<str
     event: { subscribe: () => Stream.never },
     reference: {
       list: () => attempted(() => opts.references?.() ?? { data: [] }),
+    },
+    agent: {
+      get: ({ agentID }: { agentID: string }) =>
+        attempted(() => ({ location: { directory: cwd }, data: { permissions: opts.agentRules?.(agentID) ?? [] } })),
     },
   }
   if (opts.form) ctx.session.form = opts.form

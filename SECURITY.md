@@ -58,8 +58,10 @@ Out of scope:
 - **Prompt boundary.** Only the latest user message (or a plain-text handoff) is sent to `agy`. OpenCode's system
   prompt, tool schemas and internal control text (`tools.opencode.*`, `session_move`) are stripped.
 - **Permissions.** Every edit or command `agy` wants to run is decided by OpenCode's permission rules, with
-  `external_directory` asked first for folders outside the project, as OpenCode's own tools do. `agy` only gets
-  one-time decisions. `agy`'s web search sends no permission request, so it is not covered.
+  `external_directory` asked first for folders outside the project, as OpenCode's own tools do. Commands are split into
+  their subcommands with OpenCode's own shell scanner (vendored unchanged), so each part is checked against your
+  `shell` rules exactly as OpenCode's shell tool checks it. `agy` only gets one-time decisions. `agy`'s web search
+  sends no permission request, so it is not covered.
 - **Edit previews.** When `agy` asks to change a file, the plugin reads that file (read-only, up to 1 MB) to show
   the change in OpenCode's permission request. It never writes files; `agy` makes the change once you allow it.
 - **Local files.** Plugin state lives in OpenCode's plugin storage. A display-only status file

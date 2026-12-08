@@ -16,6 +16,13 @@ All notable changes to this project are documented here. The format follows
 - **An edit is asked for every file it names.** When the file named in `agy`'s own input differs from the location it
   reports, both are asked, so the rule you answer covers the file that is written.
 - **A malformed line from `agy` is logged by its length only**, never by its text.
+- **`agy`'s commands are checked part by part, with OpenCode's own shell scanner.** A command line was asked as one
+  string, so a chained command could pass a narrow allow rule (`git status; curl … | sh` matched `git *`) or slip past
+  a deny rule (`ls && rm -rf ~` did not match `rm *`). Each subcommand is now asked, as OpenCode's own shell tool asks,
+  and "always allow" saves OpenCode's own pattern for it (`git status *`). A command the scanner cannot analyze is
+  refused when you have a `shell` deny rule, as OpenCode does.
+- **A command whose text `agy` does not send is refused**, instead of being asked by its title.
+- **A request that names no conversation is refused**, instead of running in a shared stand-in session.
 
 ## [0.1.0] - 2026-12-07
 

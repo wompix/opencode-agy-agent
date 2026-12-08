@@ -68,6 +68,7 @@ import {
   BLOCK_STATE_UNREADABLE,
   errorStream,
   isSignedOutError,
+  NO_CONVERSATION,
   NOT_CONFIRMED,
   pluginDisposedStream,
   SIGNED_OUT_MESSAGE,
@@ -95,6 +96,8 @@ import { TurnEvents } from "./turn-events.js"
 
 /** OpenCode's branded agent name, as `permission.assert` expects it. */
 type OpenCodeAgentName = Parameters<Plugin.Context["permission"]["assert"]>[0]["agent"]
+/** OpenCode's branded agent id, as `ctx.agent.get` takes it. */
+type OpenCodeAgentID = Parameters<Plugin.Context["agent"]["get"]>[0]["agentID"]
 
 /** Account tier reported by agy in session `_meta.antigravity.tier`. */
 export type { AccountTier }
@@ -654,6 +657,15 @@ export class SessionBridgeManager {
     diag: (session, message, err, meta) => this.diag(session, message, err, meta),
     formDeps: () => this.formDeps(),
     toolSource: (sessionID, toolCallId) => this.toolRowOf(sessionID, toolCallId),
+    // What OpenCode's shell tool builds its policy from (`core/src/tool/plugin/shell.ts`): the agent's rules, then the
+    // session's. Read only for a command OpenCode's scanner cannot analyze (D22).
+    shellRules: async (sessionID, agent) => {
+      const [agentInfo, sessionInfo] = await Promise.all([
+        this.run(this.ctx.agent.get({ agentID: agent as OpenCodeAgentID })),
+        this.run(this.ctx.session.get({ sessionID: openCodeSessionID(sessionID) })),
+      ])
+      return [...agentInfo.data.permissions, ...(sessionInfo.permissions ?? [])]
+    },
     storedToolMetadata: async (sessionID, toolCallId) => {
       for (const message of await this.readStoredMessages(sessionID)) {
         if (message.type !== "assistant") continue
@@ -770,7 +782,8 @@ export class SessionBridgeManager {
   ): Promise<{ stream: ReadableStream<LanguageModelV3StreamPart> }> {
     if (this.disposed) return { stream: pluginDisposedStream() }
     const hdrs = options.headers ?? {}
-    const sessionID = String(hdrs["x-opencode-session-id"] ?? "__default__")
+    const sessionID = this.conversationOf(hdrs)
+    if (sessionID === undefined) return { stream: createImmediateTextStream(NO_CONVERSATION, "no_conversation") }
     const variant = String(hdrs["x-opencode-variant"] ?? "") || undefined
     const session = this.getOrCreateSession(sessionID)
 
@@ -806,6 +819,17 @@ export class SessionBridgeManager {
     } finally {
       session.foregroundCount = Math.max(0, (session.foregroundCount ?? 1) - 1)
     }
+  }
+
+  /**
+   * The conversation a request belongs to (the `model.request` hook names it). Undefined, and logged, when it names
+   * none: such a request is refused, never run in a shared stand-in session that other such requests would also reach.
+   */
+  private conversationOf(headers: Record<string, string | undefined>): string | undefined {
+    const sessionID = headers["x-opencode-session-id"]
+    if (typeof sessionID === "string" && sessionID.length > 0) return sessionID
+    this.log("opencode-agy-agent: refused a request that names no conversation", {})
+    return undefined
   }
 
   /**

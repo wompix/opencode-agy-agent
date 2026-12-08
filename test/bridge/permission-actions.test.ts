@@ -17,9 +17,9 @@ describe("agy requests use OpenCode's own permission actions", () => {
       expected: { action: "edit", resources: ["/etc/hosts"], save: ["/etc/hosts"] },
     },
     {
-      name: "a command asks as `shell` with agy's exact CommandLine, and saves only that exact command",
+      name: "a command asks as `shell` with agy's exact CommandLine, and saves OpenCode's own pattern for it",
       toolCall: { kind: "execute", title: "Run tests", rawInput: { CommandLine: "bun test", WaitMsBeforeAsync: 5000 } },
-      expected: { action: "shell", resources: ["bun test"], save: ["bun test"] },
+      expected: { action: "shell", resources: ["bun test"], save: ["bun test *"] },
     },
   ])("$name", ({ toolCall, expected }) => {
     expect(request(toolCall)).toEqual(expected)

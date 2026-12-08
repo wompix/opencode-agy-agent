@@ -118,6 +118,11 @@ export function errorStream(error: unknown): ReadableStream<LanguageModelV3Strea
 }
 
 /** OpenCode could not be asked who sent the message (R10 fails closed): nothing was sent. */
+/** OpenCode's request did not say which conversation it belongs to, so nothing could be checked or sent. */
+export const NO_CONVERSATION =
+  "Nothing was sent to Antigravity: OpenCode's request did not say which conversation it belongs to. Send it again; " +
+  "if this keeps happening, report it with your OpenCode version."
+
 export const NOT_CONFIRMED =
   "Nothing was sent to Antigravity: OpenCode could not confirm that you sent this message (its conversation could not be read). Send it again."
 

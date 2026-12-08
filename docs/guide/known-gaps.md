@@ -26,11 +26,10 @@
   working tree at each step.
 - **`agy`'s web search is not asked about.** `agy` 1.5.25 searches the web without sending a permission request, so
   OpenCode's `websearch` rules cannot apply to it ([FACTS.md F29](../FACTS.md)).
-- **Folders named inside a command are checked only in part.** OpenCode's own shell tool finds every folder a command
-  touches and asks about those outside the project. That scanner is not available to plugins, so for `agy`'s commands
-  only the working directory and the folders it changes into (`cd`, `pushd`) are checked, not folders merely named as
-  arguments (`cat /etc/passwd`)
-  ([D20](../DECISIONS.md#d20-agys-permission-requests-are-asked-as-opencodes-own-tools-ask)).
+- **The shell `agy` runs commands in is assumed, not reported.** `agy`'s commands are checked with OpenCode's own
+  shell scanner, which needs to know the shell's syntax; ACP does not say which shell `agy` uses, so the plugin
+  assumes your `$SHELL` (PowerShell on Windows)
+  ([D22](../DECISIONS.md#d22-agys-commands-are-checked-with-opencodes-own-shell-scanner)).
 - **Text and images only.** PDFs, audio and video do not reach the model over ACP, so the models do not offer them as
   attachments.
 - **Only text is shown from `agy`'s messages and thinking.** A chunk with any other content (an image, say) is not

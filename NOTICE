@@ -3,3 +3,7 @@ Copyright 2026 wompix
 https://github.com/wompix/opencode-agy-agent
 
 This product includes software developed by wompix.
+
+This product includes OpenCode's shell scanner (src/vendor/opencode), copied unchanged from OpenCode v2.4.5,
+https://github.com/anomalyco/opencode, Copyright (c) 2025 opencode, licensed under the MIT License (see
+src/vendor/opencode/LICENSE).
