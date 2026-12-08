@@ -56,6 +56,33 @@ or runs a command without asking OpenCode.
 The plugin never changes `agy`'s settings itself: ACP offers no way to, and the settings file sits next to `agy`'s
 login data.
 
+### Recommended: block `agy`'s timers
+
+`agy` can set timers with its own `schedule` tool, and when one fires, `agy` calls the model again by itself, with no
+message from you. It does this without asking, even with Tool Permission `strict`, so OpenCode's permissions never see
+it. That goes against [only prompts a person sends reach `agy`](./docs/guide/terms-of-service.md), so block it with
+`agy`'s own hooks. Add this entry to `~/.gemini/config/hooks.json`, `agy`'s file for your own hooks (create the file if
+it does not exist; if it does, add the entry next to your others):
+
+```json
+{
+  "opencode-block-timers": {
+    "PreToolUse": [
+      {
+        "matcher": "schedule",
+        "hooks": [{ "command": "printf '%s' '{\"decision\":\"deny\",\"reason\":\"Timers are not available in OpenCode.\"}'" }]
+      }
+    ]
+  }
+}
+```
+
+On Windows, where hooks run in `cmd.exe`, use `"command": "echo {\"decision\":\"deny\"}"`. `agy` then refuses the
+timer before it is set and tells the model why; the turn carries on normally. Check that it is loaded with
+`agy -p "/hooks"`. To also stop `agy` from starting its own subagents, which run without asking and spend more of your
+quota, use `"matcher": "schedule|invoke_subagent"`. This changes `agy` when you use it on its own too, which is why the
+plugin leaves it to you.
+
 ---
 
 ## What you get

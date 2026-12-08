@@ -39,4 +39,10 @@
 - **A tool the plugin does not know shows as a generic `acp_<name>` row** unless `agy` gives it a kind of `execute`,
   `read`, `edit` or `fetch`, which picks the matching card. Permissions are not affected.
 - **A permission kind with no OpenCode counterpart is asked as `antigravity.<kind>`.** Your `shell`, `edit` and other
-  rules do not cover it; add a rule for `antigravity.*` if you want one. Without a rule, OpenCode asks.
+  rules do not cover it. OpenCode's default `build` rules allow every action, so it is allowed unless you add a rule
+  for `antigravity.*` ([FACTS.md F29](../FACTS.md)).
+- **Some of `agy`'s own tools never ask.** `schedule` (timers that make `agy` call the model again by itself) and
+  `invoke_subagent` (`agy`'s own subagents) run without a permission request even with Tool Permission `strict`, so
+  OpenCode's rules cannot reach them. `agy`'s own hooks can block them; see
+  [Recommended: block `agy`'s timers](../../README.md#recommended-block-agys-timers)
+  ([FACTS.md F35](../FACTS.md)).
