@@ -360,18 +360,13 @@ export default Plugin.define({
         }),
       )
 
-      // OpenCode owns titles. When its title request would go to an Antigravity model, answer it locally from the
-      // first message instead of spending an agy turn on housekeeping (R6). Other title models are untouched.
-      yield* ctx.session.hook(
-        "title",
-        (input) =>
-          Effect.sync(() => {
-            if (input.result) return
-            const derivedTitle = summarizeTitleFromMessages(input.messages)
-            if (derivedTitle) input.result = derivedTitle
-          }),
-        { providerID: ACP_PROVIDER_ID },
-      )
+      // OpenCode owns titles: it asks once, at the first prompt of an untitled conversation, applies the answer only if
+      // nobody renamed the conversation meanwhile, and never asks again (so switching models later changes nothing).
+      // agy generates a title for a new conversation on its own (F31), so for a conversation that runs on agy this
+      // hands OpenCode that title and no model is asked, not even a separate title model. Unscoped on purpose: the
+      // title model may be another provider's. When agy's title does not arrive, another title model runs as
+      // configured, and an Antigravity title model gets a local title instead: never an agy turn on housekeeping (R6).
+      yield* ctx.session.hook("title", (input) => Effect.promise((signal) => answerTitleRequest(input, bridge, signal)))
 
       // Refresh when the cached catalogue is old, or when the plan tier is still unknown: a cache written before
       // tiers were captured is otherwise fresh for hours and would keep the usage sidebar and info hub without a
@@ -485,15 +480,84 @@ function textPartsOf(message: { readonly content?: unknown }): string[] {
   })
 }
 
-/** A title from the first message a person wrote: its text on one line, cut to 60 characters. */
+/** The title used when a title request carries no message at all, so it still never reaches an Antigravity model. */
+const LOCAL_TITLE_FALLBACK = "Antigravity conversation"
+
+/** OpenCode's title request, as the `title` hook sees it. */
+export interface TitleRequest {
+  readonly sessionID: string
+  readonly model: { readonly providerID: string }
+  readonly messages: readonly unknown[]
+  result?: string
+}
+
+/** What answering a title request needs from the bridge. */
+export interface TitleSources {
+  conversationProvider(sessionID: string): Promise<string | undefined>
+  waitForAgyTitle(sessionID: string, options?: { readonly signal?: AbortSignal }): Promise<string | undefined>
+}
+
+/**
+ * Answers OpenCode's title request (the `title` hook): agy's own title when the conversation runs on agy; else, when
+ * the title model is an Antigravity model, a local title; else nothing, and OpenCode asks its title model.
+ */
+export async function answerTitleRequest(
+  input: TitleRequest,
+  sources: TitleSources,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (input.result) return
+  const titleModelIsAgy = input.model.providerID === ACP_PROVIDER_ID
+  const conversationProvider = await sources.conversationProvider(input.sessionID)
+  // A conversation without its own model is titled with its provider's models unless a title model is set, so an
+  // Antigravity title model is then the sign that the conversation runs on agy.
+  const conversationIsAgy = conversationProvider ? conversationProvider === ACP_PROVIDER_ID : titleModelIsAgy
+  if (conversationIsAgy) {
+    const agyTitle = await sources.waitForAgyTitle(input.sessionID, { signal })
+    if (agyTitle) {
+      input.result = agyTitle
+      return
+    }
+  }
+  if (titleModelIsAgy) input.result = summarizeTitleFromMessages(input.messages) ?? LOCAL_TITLE_FALLBACK
+}
+
+/**
+ * The person's own words in OpenCode's title request. OpenCode does not send the first message as is: it frames it
+ * ("Here is the first message of the conversation: <message>…</message> Reply with only the title."), and when it
+ * renames a titled conversation it sends `<conversation>Original request: … Recent conversation: …</conversation>`.
+ * Text without either frame is returned unchanged.
+ */
+export function unwrapTitleRequest(text: string): string {
+  const message = between(text, "<message>", "</message>")
+  if (message !== undefined) return message
+  const conversation = between(text, "<conversation>", "</conversation>")
+  if (conversation === undefined) return text
+  const original = conversation.replace(/^\s*Original request:/, "")
+  const recent = original.indexOf("\n\nRecent conversation:")
+  return recent >= 0 ? original.slice(0, recent) : original
+}
+
+/** The text between the first `open` and the last `close` (the person's text may contain either), if both exist. */
+function between(text: string, open: string, close: string): string | undefined {
+  const start = text.indexOf(open)
+  const end = text.lastIndexOf(close)
+  return start >= 0 && end >= start + open.length ? text.slice(start + open.length, end) : undefined
+}
+
+/**
+ * A local title from the first message a person wrote, out of OpenCode's framed title request: its text on one line,
+ * cut to 60 characters. Undefined only when the request carries no message from a person.
+ */
 export function summarizeTitleFromMessages(messages: readonly unknown[]): string | undefined {
   const people = messages
     .map((message) => message as { readonly role?: unknown; readonly content?: unknown } | null)
     .filter((message): message is { readonly role?: unknown; readonly content?: unknown } => message?.role === "user")
   const firstPersonText = people
-    .map((message) => textPartsOf(message).join(" ").replace(/\s+/g, " ").trim())
+    .map((message) => unwrapTitleRequest(textPartsOf(message).join("\n")).replace(/\s+/g, " ").trim())
     .find((text) => text.length > 0)
-  // Only attachments, no text: still answered here, so the title never goes to an Antigravity model.
+  // Only attachments, no text (OpenCode then frames an empty message): still answered here, so the title never goes
+  // to an Antigravity model.
   if (firstPersonText === undefined) return people.length > 0 ? "Attachment" : undefined
   // Cut by character, not UTF-16 unit, so an emoji at the cut is never split in half.
   const characters = Array.from(firstPersonText)

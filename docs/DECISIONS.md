@@ -162,13 +162,23 @@ costs usage.
 
 ## D8. Compaction and titles are answered locally
 
-**Decision.** The `compaction` hook returns a local plain-text summary, and the `title` hook a title from the first
-message, so OpenCode makes no model request for either. `agy`'s own title updates are ignored. The models declare no
-compaction type: OpenCode 2.4.5 rejects `native` compaction for AI SDK providers when it resolves the model (`Provider
-compaction is not supported`), which failed every request. OpenCode's default (summary) compaction is used, and the hook
-answers it locally.
+**Decision.** The `compaction` hook returns a local plain-text summary, so OpenCode makes no model request for it. The
+models declare no compaction type: OpenCode 2.4.5 rejects `native` compaction for AI SDK providers when it resolves the
+model (`Provider compaction is not supported`), which failed every request. OpenCode's default (summary) compaction is
+used, and the hook answers it locally.
 
-**Why.** Housekeeping must not spend `agy` turns (R6), and OpenCode owns titles for every provider (renames stick).
+For a conversation that runs on `agy` (OpenCode's session model is an Antigravity model; without one, the title model
+is), the `title` hook answers OpenCode's title request with the title `agy` generated on its own (F31), waiting up to
+20 s for it, whatever the title model is: no model is asked, not even a title model of another provider. When `agy`'s
+title does not come, a title model of another provider runs as configured, and an Antigravity title model gets a local
+title from the person's first message, taken out of OpenCode's framed request (F32). The plugin never renames a
+conversation itself: `agy`'s title only ever reaches OpenCode as the answer to its own title request.
+
+**Why.** Housekeeping must not spend `agy` turns (R6). `agy` already pays for a title with a background request no ACP
+option turns off, so asking another model for a second one is waste. OpenCode owns titles for every provider: it asks
+once, at the first prompt of an untitled conversation, and drops the answer if the conversation was renamed meanwhile, so
+renames stick, and a conversation that later switches models (or comes back to `agy` with a fresh `agy` session, whose
+new title arrives too) keeps the title it has.
 
 ---
 
@@ -281,7 +291,8 @@ them to the model (F14).
 | `_meta.antigravity.tier` | yes | plan tier, display only (D11) |
 | `_meta.antigravity.systemPrompt.append` | no | R5 |
 | `_meta.antigravity.autoReview` | no | semantics undocumented |
-| `agy` slash commands, title updates | no | D2, D5, D8 |
+| `agy` slash commands | no | D2, D5 |
+| `session_info_update` (titles) | yes | the answer to OpenCode's own title request, never a rename (D8, F31) |
 | `agy`'s `update_steps` tool | shown as OpenCode's `todowrite` | fills OpenCode's todo list; display only, agy runs it (F26) |
 | Client `fs` and `terminal` capabilities | no | agy 1.5.25 never calls them (F27); re-check after an `agy` upgrade |
 | `--sandbox`, `--agent`, `--log-file`, `--disable-telemetry` | no | `--agent` is billed at a higher quota rate |

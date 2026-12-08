@@ -62,7 +62,8 @@ command, path, pattern or URL) and, once OpenCode has stored `agy`'s tool call, 
 
 ## Other
 
-- **Titles** come from OpenCode; renaming a conversation sticks.
+- **Titles** are the ones `agy` writes for a new conversation, handed to OpenCode when it asks for a title, so no
+  other model is asked for one. Renaming a conversation sticks, and switching models later keeps the title.
 - **Built-in provider.** If OpenCode ever ships its own provider under the id `antigravity`, that one wins: this
   plugin steps aside and shows one notice.
 

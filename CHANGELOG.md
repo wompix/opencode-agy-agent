@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Conversations on Antigravity take the title `agy` writes for them.** `agy` already generates one for every new
+  conversation; OpenCode now gets that title when it asks for one, so no other model is asked, not even a title model
+  you set in `agents.title`. If `agy`'s title does not arrive within 20 seconds, your title model runs as before.
+  Renames still stick, and switching models later keeps the title.
+
+### Fixed
+
+- **Local titles are the person's words.** When the title model was an Antigravity model, every conversation was titled
+  "Here is the first message of the conversation: <message>...", because OpenCode frames the first message before the
+  title hook sees it. The frame is now removed.
+
 ### Security
 
 - **Relay tools are recognized by name, not by prefix.** A permission request was approved without asking OpenCode

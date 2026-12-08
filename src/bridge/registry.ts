@@ -91,6 +91,7 @@ import {
   promptIsOver,
   type Turn,
 } from "./stream.js"
+import { AgyTitles } from "./titles.js"
 import { antigravitySubagentRefusal, buildDescriptors, relayedToolsSignature, toolSetSignature } from "./tools.js"
 import { TurnEvents } from "./turn-events.js"
 
@@ -149,6 +150,8 @@ export class SessionBridgeManager {
   private disposed = false
   /** Live agy processes and the ones stopped on purpose (see process-pool.ts). */
   private readonly procs = new ProcessPool()
+  /** The titles agy generated, for OpenCode's title request (see titles.ts). */
+  private readonly titles = new AgyTitles()
   private readonly idleReleaseMs: number
 
   constructor(
@@ -238,6 +241,7 @@ export class SessionBridgeManager {
       removeStoredId: (sessionID) => this.runStorageRemove(sessionID),
       noteUnaskedAction: (session, turn) => this.noteUnaskedAction(session, turn),
       noteUpdateKind: (kind) => this.noteUpdateKind(kind),
+      noteTitle: (session, title) => this.titles.note(session.sessionID, title),
     })
     this.lifecycle = new SessionLifecycle({
       sessions: this.sessions,
@@ -532,6 +536,7 @@ export class SessionBridgeManager {
   }
 
   disposeSession(sessionID: string, reason: SessionDisposeReason): Promise<void> {
+    if (reason === "deleted") this.titles.forget(sessionID)
     return this.lifecycle.disposeSession(sessionID, reason)
   }
 
@@ -549,7 +554,32 @@ export class SessionBridgeManager {
   }
 
   disposeAll(): Promise<void> {
+    this.titles.clear()
     return this.lifecycle.disposeAll()
+  }
+
+  /**
+   * The title agy generated for this conversation, waiting for it when it has not arrived yet (agy sends it shortly
+   * after the first prompt). Undefined when none arrives in time, on abort, or when the conversation is deleted.
+   */
+  waitForAgyTitle(sessionID: string, options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }) {
+    return this.titles.wait(sessionID, options?.timeoutMs, options?.signal)
+  }
+
+  /**
+   * The provider the conversation itself is set to (OpenCode's session model, which its runner uses first), or
+   * undefined when it has none or it could not be read.
+   */
+  async conversationProvider(sessionID: string): Promise<string | undefined> {
+    try {
+      const info = (await this.run(this.ctx.session.get({ sessionID: openCodeSessionID(sessionID) }))) as
+        | { readonly model?: { readonly providerID?: unknown } }
+        | undefined
+      const providerID = info?.model?.providerID
+      return typeof providerID === "string" && providerID.length > 0 ? providerID : undefined
+    } catch {
+      return undefined
+    }
   }
 
   private async runStorageGet(sessionID: string): Promise<string | undefined> {

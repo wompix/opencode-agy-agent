@@ -45,8 +45,8 @@ account restriction or loss; see sections 7 and 8 of the [Apache License 2.0](..
 - **A refused account stays paused.** On a 403 / `PERMISSION_DENIED` the plugin pauses all Antigravity requests and
   never resumes on a timer. Your next message shows an OpenCode form asking whether to try again; only "Try again"
   sends that one message. Nothing launches `agy` for a paused account, model discovery included.
-- **No housekeeping turns.** Titles and compaction are produced locally, so OpenCode never spends an Antigravity turn
-  on them.
+- **No housekeeping turns.** Compaction is produced locally, and a title is the one `agy` already writes for a new
+  conversation (or a local one), so OpenCode never spends an Antigravity turn on them.
 - **Few processes.** At most 4 `agy` processes (`OPENCODE_AGY_MAX_PROCS`, 1 to 8); idle ones are closed after 15
   minutes and resume transparently.
 

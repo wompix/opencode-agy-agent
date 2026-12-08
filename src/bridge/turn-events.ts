@@ -37,6 +37,8 @@ export interface TurnEventsDeps {
   readonly noteUnaskedAction: (session: BridgeSession, turn: Turn) => void
   /** Logs each ACP update kind the first time it is seen. */
   readonly noteUpdateKind: (kind: string) => void
+  /** Keeps the title agy generated for the conversation, for OpenCode's title request (see titles.ts). */
+  readonly noteTitle: (session: BridgeSession, title: unknown) => void
 }
 
 export class TurnEvents {
@@ -63,15 +65,17 @@ export class TurnEvents {
 
   /**
    * ACP `session/update` dispatch. Session-level updates apply even between turns; turn-level updates only feed the
-   * active turn, and are dropped once an upstream error has stopped it. Unlisted kinds are ignored on purpose, notably
-   * `session_info_update` (OpenCode owns conversation titles, as it does for every provider), `plan` (the todo list
-   * comes from `update_steps`), `available_commands_update` and `user_message_chunk`. Each kind is logged by name the
-   * first time it arrives (`noteUpdateKind`), so a newly sent one can be spotted.
+   * active turn, and are dropped once an upstream error has stopped it. `session_info_update` only keeps agy's title
+   * for OpenCode's own title request (D8): nothing here renames the conversation. Unlisted kinds are ignored on
+   * purpose, notably `plan` (the todo list comes from `update_steps`), `available_commands_update` and
+   * `user_message_chunk`. Each kind is logged by name the first time it arrives (`noteUpdateKind`), so a newly sent
+   * one can be spotted.
    */
   private readonly sessionUpdateHandlers = new Map<string, (session: BridgeSession, update: AcpSessionUpdate) => void>([
     ["config_option_update", (session, update) => this.applyConfigOptionUpdate(session, update)],
     ["current_mode_update", (session, update) => this.noteReportedMode(session, update.currentModeId)],
     ["usage_update", (session, update) => this.onUsage(session, update)],
+    ["session_info_update", (session, update) => this.deps.noteTitle(session, update.title)],
   ])
 
   private readonly turnUpdateHandlers = new Map<

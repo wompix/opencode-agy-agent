@@ -33,6 +33,7 @@ Import direction is enforced by `test/architecture.test.ts`: `acp/` imports noth
 | `src/bridge/stream.ts` | Turn output: thinking, text and native tool parts, closing blocks, answering waiting relay calls, usage, the prompt state machine (`nextPromptState`), a new turn, and `doGenerate`'s collected result. |
 | `src/bridge/session-start.ts` | `SessionStarter`: starting an agy session (spawn or reuse the process, resume, fork or create the session), joining concurrent starts under `startLock`, and refreshing the session when OpenCode's tool set changes. |
 | `src/bridge/turn-events.ts` | `TurnEvents`: ACP `session/update` dispatch into the active turn, and how a turn ends (clean stop, quota, access denied, error). |
+| `src/bridge/titles.ts` | `AgyTitles`: the title `agy` generates for each conversation, and OpenCode title requests waiting for it (D8). |
 | `src/bridge/lifecycle.ts` | `SessionLifecycle`: idle release, hard and soft resets under `resetLock`, interrupts, deletion and plugin disposal. |
 | `src/bridge/relay-calls.ts` | agy's calls to OpenCode tools over the relay (and its questions, D13): queued in the turn, emitted as OpenCode tool calls that end the step, answered from the next request. |
 | `src/bridge/catalog-store.ts` | `ModelCatalogStore`: the account's models and plan tier, cached and shared by every plugin load; discovery, refresh rules, live updates. |
